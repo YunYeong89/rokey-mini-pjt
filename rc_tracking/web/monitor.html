@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC카 웹 관제</title>
+<style>
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f3f5f7; }
+header { display: flex; gap: 20px; align-items: center; padding: 12px 20px; background: #fff; border-bottom: 1px solid #d5dbe1; }
+h1 { font-size: 18px; margin: 0; }
+h2 { font-size: 15px; margin: 0 0 8px; }
+main { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 560px), 1fr)); gap: 16px; padding: 16px 20px; align-items: start; }
+section { background: #fff; border: 1px solid #d5dbe1; border-radius: 6px; padding: 14px; }
+img, canvas { display: block; width: 100%; background: #dde2e7; }
+dl { display: grid; grid-template-columns: 110px 1fr; margin: 0; row-gap: 4px; }
+dt { color: #5a6675; } dd { margin: 0; font-variant-numeric: tabular-nums; }
+button { font: inherit; font-weight: 600; padding: 10px 22px; border-radius: 6px; border: 1px solid #1c2430; background: #fff; cursor: pointer; }
+#start { background: #17663a; border-color: #17663a; color: #fff; }
+#stop { background: #b3261e; border-color: #b3261e; color: #fff; }
+button:disabled { opacity: 0.45; cursor: default; }
+.buttons { display: flex; gap: 10px; margin: 14px 0 6px; }
+#error { color: #b3261e; min-height: 1.5em; }
+#mode { font-weight: 600; }
+.key { color: #5a6675; font-size: 14px; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<header><h1>RC카 웹 관제</h1><span id="mode"></span><a href="/guide">테이프 가이드</a><a href="/calibrate">바닥 보정</a></header>
+<main>
+<section><h2>외부 카메라</h2><img id="video" alt="외부 카메라 검출 영상"></section>
+<section><h2>지도</h2><canvas id="map" width="{{ map.width }}" height="{{ map.height }}"></canvas>
+<p class="key">빨강: RC카, 파랑: 로봇</p></section>
+<section><h2>좌표 전송</h2>
+<dl>
+<dt>차량 좌표</dt><dd id="car"></dd>
+<dt>로봇 위치</dt><dd id="robot"></dd>
+<dt>검출</dt><dd id="detector"></dd>
+<dt>보정</dt><dd id="calibration"></dd>
+<dt>로봇 연결</dt><dd id="receiver"></dd>
+<dt>전송</dt><dd id="sent"></dd>
+</dl>
+<div class="buttons"><button id="start">추적 시작</button><button id="stop">정지</button></div>
+<div id="error" role="alert"></div>
+</section>
+</main>
+<script>
+const map = {{ map | tojson }};
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx = canvas.getContext('2d');
+// Draw at a multiple of the grid so markers stay sharp.
+const scale = Math.max(1, Math.round(900 / map.width));
+canvas.width = map.width * scale; canvas.height = map.height * scale;
+const picture = new Image(); picture.src = '/map.png';
+
+const toCanvas = ([x, y]) => [
+  (x - map.origin[0]) / map.resolution * scale,
+  (map.height - (y - map.origin[1]) / map.resolution) * scale];
+function dot(xy, color, yaw) {
+  const [px, py] = toCanvas(xy);
+  ctx.fillStyle = ctx.strokeStyle = color; ctx.lineWidth = 4;
+  ctx.beginPath(); ctx.arc(px, py, 9, 0, 7); ctx.fill();
+  if (yaw !== undefined) {
+    ctx.beginPath(); ctx.moveTo(px, py);
+    ctx.lineTo(px + 24 * Math.cos(yaw), py - 24 * Math.sin(yaw)); ctx.stroke();
+  }
+}
+const format = p => `x ${p[0].toFixed(2)} m, y ${p[1].toFixed(2)} m`;
+
+function show(s) {
+  const st = s.status, car = st.xy;
+  $('mode').textContent = s.dry_run ? 'DRY RUN: 로봇에 보내지 않음' : '실제 전송 모드';
+  $('car').textContent = car ? format(car) : (st.reason || '없음');
+  $('robot').textContent = s.robot ? format(s.robot) : '수신 안 됨';
+  $('detector').textContent = s.detector ? `정상, 지연 ${Math.round(st.latency * 1000)} ms` : '신호 없음';
+  $('calibration').textContent = !s.detector ? '확인 불가' : st.calibrated ? '적용됨' : st.calibration_error;
+  $('receiver').textContent = s.dry_run ? 'DRY RUN' : s.receiver ? '연결됨' : '연결 안 됨';
+  $('sent').textContent = (s.tracking ? '추적 중' : '정지') + `, ${s.sent}회` + (s.dry_run ? ' (모의)' : '');
+  $('start').disabled = s.tracking;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (picture.complete) ctx.drawImage(picture, 0, 0, canvas.width, canvas.height);
+  if (s.robot) dot(s.robot, '#1457b8', s.robot[2]);
+  if (car) dot(car, '#d3222a');
+}
+async function poll() {
+  try { show(await (await fetch('/api/state')).json()); }
+  catch { $('mode').textContent = '웹 서버 연결 끊김'; }
+  setTimeout(poll, 200);
+}
+async function tracking(enable) {
+  $('error').textContent = '';
+  try {
+    const r = await fetch('/api/tracking', {method: 'POST',
+      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({enable})});
+    const data = await r.json();
+    if (!r.ok) $('error').textContent = data.error;
+  } catch { $('error').textContent = '명령을 보내지 못했습니다. 웹 서버 연결을 확인하세요.'; }
+}
+$('start').onclick = () => tracking(true);
+$('stop').onclick = () => tracking(false);
+// Started after load, and reopened when the web server comes back.
+const openVideo = () => { $('video').src = '/video?' + Date.now(); };
+$('video').onerror = () => setTimeout(openVideo, 1000);
+addEventListener('load', openVideo);
+poll();
+</script>
+</body>
+</html>

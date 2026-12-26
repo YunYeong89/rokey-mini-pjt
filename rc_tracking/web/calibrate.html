@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>바닥 보정</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #1c2430; background: #f3f5f7; word-break: keep-all; }
+header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center; padding: 12px 20px; background: #fff; border-bottom: 1px solid #d5dbe1; }
+h1 { font-size: 18px; margin: 0; } h2 { font-size: 16px; margin: 0 0 8px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 16px; padding: 16px 20px; align-items: start; }
+@media (max-width: 1000px) { main { grid-template-columns: minmax(0, 1fr); } }
+section { background: #fff; border: 1px solid #d5dbe1; border-radius: 6px; padding: 14px; margin-bottom: 12px; }
+canvas { display: block; width: 100%; background: #dde2e7; cursor: crosshair; }
+button, input, select { font: inherit; padding: 7px 10px; border-radius: 6px; border: 1px solid #8b96a3; background: #fff; color: inherit; }
+button { cursor: pointer; font-weight: 600; } input { width: 100%; min-width: 0; }
+.primary { background: #1457b8; border-color: #1457b8; color: #fff; }
+.marks, .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.marks button { min-width: 62px; } .marks .has { background: #e2f3e8; border-color: #1f7a45; }
+.marks .now { background: #1457b8; border-color: #1457b8; color: #fff; }
+.sizes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; } label { display: block; }
+.corner { display: grid; grid-template-columns: 24px 1fr 1fr auto; gap: 8px; align-items: center; margin-bottom: 8px; }
+#error { color: #b3261e; font-weight: 600; min-height: 1.5em; } p { margin: 0 0 8px; }
+</style>
+</head>
+<body>
+<header><h1>네모로 바닥 보정</h1><span>지도: {{ map.name }}</span><a href="/guide">테이프 가이드</a><a href="/">관제 화면</a></header>
+<main>
+<section>
+<p id="ask" style="font-size:19px;font-weight:700"></p>
+<canvas id="view" width="1280" height="720"></canvas>
+<div class="marks" id="marks"></div>
+<div class="row"><button id="refresh">새 화면 가져오기</button><button id="clear">화면 점 모두 지우기</button></div>
+</section>
+<div>
+<section><h2>1. 줄자로 잰 길이 (m)</h2>
+<div class="sizes">
+<label>가로 A-B <input id="width" type="number" step="any" min="0"></label>
+<label>세로 A-D <input id="height" type="number" step="any" min="0"></label>
+<label>대각선 A-C <input id="ac" type="number" step="any" min="0"></label>
+<label>대각선 B-D <input id="bd" type="number" step="any" min="0"></label>
+</div></section>
+<section><h2>2. 꼭짓점의 지도 좌표 (m)</h2>
+<p>로봇 중심을 꼭짓점 위에 세우고 1초 넘게 멈춘 뒤 버튼을 누르세요.</p>
+<div id="corners"></div></section>
+<section><h2>3. 계산</h2>
+<label>차량 기준 <select id="anchor"><option value="bottom">박스 하단 중앙 (비스듬한 카메라)</option><option value="center">박스 중앙 (수직에 가까운 카메라)</option></select></label>
+<div class="row"><button id="calibrate" class="primary">계산하고 저장</button></div>
+<div id="error" role="alert"></div><p id="result"></p></section>
+</div>
+</main>
+<script>
+const $ = id => document.getElementById(id), canvas = $('view'), ctx = canvas.getContext('2d');
+const MARKS = Object.keys({{ marks | tojson }}).sort((a, b) => order(a) - order(b)), CORNERS = ['A', 'B', 'C', 'D'];
+function order(m) { return ['A', 'B', 'C', 'D', 'AB', 'BC', 'CD', 'DA', 'M'].indexOf(m); }
+const NAME = {A: '꼭짓점 A (왼쪽 위)', B: '꼭짓점 B (오른쪽 위)', C: '꼭짓점 C (오른쪽 아래)', D: '꼭짓점 D (왼쪽 아래)',
+  AB: '위쪽 변의 가운데', BC: '오른쪽 변의 가운데', CD: '아래쪽 변의 가운데', DA: '왼쪽 변의 가운데', M: '네모의 중심'};
+const SHORT = {AB: '위', BC: '오른쪽', CD: '아래', DA: '왼쪽', M: '중심'};
+let picture = null, r = {pixels: {}, corners: {}, sizes: {}}, now = 'A';
+
+$('corners').innerHTML = CORNERS.map(c => `<div class="corner"><b>${c}</b><input id="${c}x" type="number" step="any" placeholder="x" aria-label="${c} x"><input id="${c}y" type="number" step="any" placeholder="y" aria-label="${c} y"><button data-c="${c}">로봇 위치</button></div>`).join('');
+$('marks').innerHTML = MARKS.map(m => `<button data-m="${m}">${SHORT[m] || m}</button>`).join('');
+
+function draw() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  if (picture) ctx.drawImage(picture, 0, 0);
+  const p = r.pixels;
+  if (CORNERS.every(c => p[c])) {
+    ctx.strokeStyle = '#00d0ff'; ctx.lineWidth = 2; ctx.beginPath();
+    CORNERS.forEach((c, i) => ctx[i ? 'lineTo' : 'moveTo'](...p[c])); ctx.closePath(); ctx.stroke();
+  }
+  for (const m of MARKS) if (p[m]) {
+    const [u, v] = p[m]; ctx.strokeStyle = ctx.fillStyle = CORNERS.includes(m) ? '#00d0ff' : '#ffd400'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(u - 12, v); ctx.lineTo(u + 12, v); ctx.moveTo(u, v - 12); ctx.lineTo(u, v + 12); ctx.stroke();
+    ctx.font = 'bold 22px sans-serif'; ctx.fillText(SHORT[m] || m, Math.min(u + 10, canvas.width - 70), Math.max(v - 10, 20));
+  }
+  $('ask').textContent = now ? `화면에서 클릭: ${NAME[now]}` : '화면 점을 모두 찍었습니다. 고치려면 아래에서 고르세요.';
+  for (const b of $('marks').children) b.className = b.dataset.m === now ? 'now' : p[b.dataset.m] ? 'has' : '';
+}
+async function call(url, method, body) {
+  $('error').textContent = '';
+  try {
+    const res = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: body && JSON.stringify(body)});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    return data;
+  } catch (e) { $('error').textContent = e.message; return null; }
+}
+function result(c) {
+  const cm = v => (v * 100).toFixed(1) + ' cm';
+  $('result').textContent = !c ? '저장된 보정이 없습니다.' :
+    `저장된 보정: 검증점 최대 오차 ${cm(c.check_max_error_m)}` + (c.corner_max_error_m === undefined ? '' : `, 로봇으로 잰 꼭짓점 최대 오차 ${cm(c.corner_max_error_m)}`);
+}
+const value = id => $(id).value === '' ? null : +$(id).value;
+function read() {
+  for (const k of ['width', 'height', 'ac', 'bd']) r.sizes[k] = value(k);
+  for (const c of CORNERS) { const p = [value(c + 'x'), value(c + 'y')]; r.corners[c] = p.includes(null) ? null : p; }
+}
+const save = () => { read(); return call('/api/rectangle', 'PUT', r); };
+canvas.onclick = e => {
+  if (!picture || !now) return;
+  const b = canvas.getBoundingClientRect();
+  r.pixels[now] = [(e.clientX - b.left) * canvas.width / b.width, (e.clientY - b.top) * canvas.height / b.height];
+  now = MARKS.find(m => !r.pixels[m]) || null;
+  draw(); save();
+};
+$('marks').onclick = e => { if (e.target.dataset.m) { now = e.target.dataset.m; draw(); } };
+$('clear').onclick = () => { r.pixels = {}; now = 'A'; draw(); save(); };
+document.querySelectorAll('input').forEach(i => { i.onchange = save; });
+$('corners').onclick = async e => {
+  const c = e.target.dataset.c;
+  if (!c) return;
+  const data = await call('/api/robot', 'GET');
+  if (!data) return;
+  $(c + 'x').value = data.position[0].toFixed(3); $(c + 'y').value = data.position[1].toFixed(3);
+  save();
+};
+$('calibrate').onclick = async () => {
+  if (!await save()) return;
+  const data = await call('/api/calibrate', 'POST', {anchor: $('anchor').value});
+  if (data) result(data.calibration);
+};
+function refresh() {
+  const next = new Image();
+  next.onload = () => { picture = next; canvas.width = next.width; canvas.height = next.height; draw(); };
+  next.onerror = () => { $('error').textContent = '외부캠 영상이 없습니다. 검출 노드를 확인하세요.'; };
+  next.src = '/snapshot.jpg?' + Date.now();
+}
+$('refresh').onclick = refresh;
+(async () => {
+  const data = await call('/api/rectangle', 'GET');
+  if (data) {
+    r = data.rectangle; result(data.calibration);
+    for (const [k, v] of Object.entries(r.sizes)) $(k).value = v;
+    for (const [c, [x, y]] of Object.entries(r.corners)) { $(c + 'x').value = x; $(c + 'y').value = y; }
+    now = MARKS.find(m => !r.pixels[m]) || null;
+  }
+  refresh();
+})();
+</script>
+</body>
+</html>

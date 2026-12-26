@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RC카 위치 전송 진행 기록</title>
+<meta name="claude:search" content="외부 카메라로 RC카를 찾아 지도 좌표로 바꾸고 터틀봇4에 보내는 프로젝트의 단계별 진행 기록. 구현 방식 그림, 실제 화면, 평가지표 표, 문제 해결 과정, 남은 일을 보여주는 한국어 프로젝트 보고서.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#12151c);--ink:light-dark(#12151c,#eef1f6);--soft:light-dark(#5a6270,#a3adbd);--line:light-dark(#d3d8e0,#333a47);--car:light-dark(#0a2ce0,#8fa3ff);--floor:light-dark(#dcdde6,#20242f);--dummy:light-dark(#0b7285,#22d3ee);--bad:light-dark(#b42318,#ff9a8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:64px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.65 "IBM Plex Sans KR","Noto Sans KR",sans-serif;overflow-x:clip;word-break:keep-all;overflow-wrap:anywhere}
+.band{padding:clamp(32px,5vw,64px) max(5vw,16px)}
+.band>*{max-width:1200px;margin-inline:auto}
+.floor{background:var(--floor)}
+h1{font-size:clamp(30px,4.6vw,48px);line-height:1.15;margin:0 auto 14px;letter-spacing:-.02em}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.2;margin:0 auto 10px;letter-spacing:-.01em}
+h3{font-size:18px;margin:0 0 6px}
+p{margin:0 0 14px;max-width:68ch}.band>p{margin-inline:auto;max-width:1200px}
+img{display:block;width:100%;height:auto}
+figure{margin:0}figcaption{color:var(--soft);font-size:14px;margin-top:8px}
+nav{position:sticky;top:0;z-index:2;display:flex;gap:22px;overflow-x:auto;padding:12px max(5vw,16px);background:var(--bg);border-bottom:1px solid var(--line)}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:6px 0}nav a:hover{text-decoration:underline}
+a:focus-visible{outline:2px solid var(--car);outline-offset:3px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:32px;align-items:start}
+.hero{display:grid;grid-template-columns:5fr 7fr;gap:40px;align-items:center}
+@media(max-width:900px){.hero{grid-template-columns:minmax(0,1fr)}}
+.steps{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px}
+.steps li{padding:14px 12px;background:var(--floor);font-size:15px;line-height:1.4}
+.steps b{display:block;margin-bottom:4px}.steps .done{background:var(--car);color:light-dark(#fff,#0b0f1d)}
+@media(max-width:900px){.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.flow{overflow-x:auto}.flow svg{display:block;width:100%;min-width:760px;height:auto}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:24px;margin-top:28px}
+.nums b{display:block;font-size:38px;line-height:1.1;color:var(--car);letter-spacing:-.02em}
+.bar{display:grid;grid-template-columns:64px minmax(0,1fr) 52px;gap:10px;align-items:center;margin:8px 0;font-variant-numeric:tabular-nums}
+.bar i{display:block;height:22px;background:var(--car)}.bar.low i{background:var(--soft)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;vertical-align:top;padding:11px 14px 11px 0;border-bottom:1px solid var(--line)}
+th{font-weight:600;color:var(--soft);font-size:14px}td b{white-space:nowrap}
+.kind{white-space:nowrap;font-weight:600}.real{color:var(--car)}.made{color:var(--dummy)}.todo{color:var(--bad)}
+ol,ul{padding-left:1.3em;margin:0 0 14px}li{margin:4px 0}.steps li{margin:0}
+pre{overflow-x:auto;background:var(--floor);padding:14px 16px;font:14px/1.6 ui-monospace,monospace;margin:0 0 14px}
+.floor pre{background:var(--bg)}
+kbd{font:600 14px ui-monospace,monospace;border:1px solid var(--soft);border-radius:4px;padding:1px 7px}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:6em}.stack td::before{content:attr(data-l);float:inline-start;width:5.5em;margin-inline-start:-6em;color:var(--soft)}}
+</style>
+</head>
+<body>
+<header class="band">
+<div class="hero">
+<div>
+<h1>외부 카메라가 본 RC카를 터틀봇의 지도 좌표로 보낸다</h1>
+<p>바닥을 내려다보게 고정한 카메라로 RC카를 찾고, 바닥 위 위치를 미터 단위 지도 좌표로 바꿔 로봇에 전달합니다. 로봇 카메라가 차를 놓쳤을 때 근처까지 안내하는 역할입니다.</p>
+<p><b>지금 상태:</b> 검출, 보정 도구, 좌표 전송 구현과 시험을 마쳤습니다. 실제 바닥 보정과 로봇 연동은 아직 하지 않았습니다.</p>
+</div>
+<figure><img src="img/sending.jpg" width="1280" height="852" alt="카메라 창에서 RC카가 파란 상자로 검출되고 아래에 지도 좌표가 표시된 화면">
+<figcaption>시험 화면. 실제 차 사진을 실제 바닥 위에서 움직인 합성 영상이며, 좌표는 임의 보정값입니다.</figcaption></figure>
+</div>
+</header>
+<nav aria-label="목차"><a href="#progress">진행</a><a href="#how">동작 원리</a><a href="#step1">1 검출</a><a href="#step2">2 바닥 보정</a><a href="#step3">3 좌표 전송</a><a href="#problem">카메라 밀림</a><a href="#robot">오인식</a><a href="#metrics">평가지표</a><a href="#next">4 실제 보정</a><a href="#link">5 연동</a><a href="#drive">6 주행</a></nav>
+
+<section class="band" id="progress">
+<h2>외부 카메라 좌표로 로봇이 차 앞까지 갔다</h2>
+<ol class="steps">
+<li class="done"><b>1 차량 검출</b>완료</li><li class="done"><b>2 보정 도구</b>완료</li><li class="done"><b>3 좌표 전송</b>완료, 모의 로봇으로 확인</li>
+<li class="done"><b>4 실제 바닥 보정</b>완료, RC카 오차 평균 5.1 cm</li><li class="done"><b>5 정지 연동</b>완료, 실제 로봇에서 수신 확인</li><li class="done"><b>6 주행 시험</b>1회 성공, 로봇 카메라 추적은 남음</li>
+</ol>
+</section>
+
+<section class="band floor" id="how">
+<h2>픽셀이 지도 좌표가 되기까지</h2>
+<figure class="flow">
+<svg viewBox="0 0 1160 250" role="img" aria-label="카메라 영상이 검출, 바닥 보정, 좌표 확인을 거쳐 터틀봇으로 가는 흐름" font-family="inherit" fill="currentColor">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L10 5L0 10z"/></marker></defs>
+<g fill="none" stroke="currentColor" stroke-width="2">
+<rect x="4" y="70" width="150" height="84"/><rect x="262" y="70" width="170" height="84"/><rect x="540" y="70" width="190" height="84"/><rect x="838" y="70" width="140" height="84"/>
+<path d="M154 112H258" marker-end="url(#ar)"/><path d="M432 112H536" marker-end="url(#ar)"/><path d="M730 112H834" marker-end="url(#ar)"/><path d="M978 112H1040" marker-end="url(#ar)"/><path d="M635 226V158" stroke-dasharray="5 4" marker-end="url(#ar)"/></g>
+<rect x="1044" y="70" width="112" height="84" style="fill:var(--car)"/>
+<g font-size="17" font-weight="600" text-anchor="middle"><text x="79" y="107">외부 카메라</text><text x="347" y="107">YOLOv8l 검출</text><text x="635" y="107">좌표 변환과 확인</text><text x="908" y="107">카메라 창</text><text x="1100" y="118" style="fill:var(--bg)">터틀봇</text></g>
+<g font-size="13" text-anchor="middle"><text x="79" y="131">1280×720</text><text x="347" y="131">car / dummy 구분</text><text x="635" y="131">3프레임 연속일 때만</text><text x="908" y="131">S 키로 전송 켜기</text>
+<text x="206" y="100">영상</text><text x="484" y="100">차 상자</text><text x="782" y="100">x, y (m)</text><text x="1009" y="100">전송</text><text x="635" y="244">바닥 보정 파일 (호모그래피 행렬)</text></g>
+</svg>
+<figcaption>차 상자의 <b>아래쪽 가운데</b>를 바퀴가 닿는 점으로 보고 지도 좌표로 바꿉니다. 촬영 시각을 끝까지 유지해서 오래된 위치는 버립니다.</figcaption></figure>
+</section>
+
+<section class="band" id="step1">
+<h2>1단계: 차와 모형을 구분해 찾는다</h2>
+<div class="two">
+<figure><img src="img/detection.jpg" width="1280" height="720" alt="실제 외부 카메라 화면에서 dummy 0.83, car 0.85로 검출된 모습"><figcaption>실제 외부 카메라 화면. 모형(dummy)은 0.83, RC카(car)는 0.85로 검출했습니다.</figcaption></figure>
+<div>
+<h3>구현</h3>
+<ul><li>직접 학습한 YOLOv8l로 <b>car</b>와 <b>dummy</b> 두 종류를 구분합니다.</li><li>로봇에는 car만 전달합니다. 모형을 차로 잘못 쫓아가지 않게 하기 위해서입니다.</li><li>학습 영상과 같은 해상도로 카메라를 열고, 해상도가 다르면 시작하지 않습니다.</li></ul>
+<h3>학습에 쓰지 않은 시험 이미지 18장의 결과</h3>
+<table class="stack"><thead><tr><th>종류</th><th>정밀도</th><th>재현율</th><th>mAP50</th><th>mAP50-95</th></tr></thead><tbody>
+<tr><td data-l="종류">car</td><td data-l="정밀도">0.997</td><td data-l="재현율">1.000</td><td data-l="mAP50">1.000</td><td data-l="mAP50-95">0.794</td></tr>
+<tr><td data-l="종류">dummy</td><td data-l="정밀도">0.985</td><td data-l="재현율">1.000</td><td data-l="mAP50">1.000</td><td data-l="mAP50-95">0.851</td></tr></tbody></table>
+<p style="margin-top:12px">시험 이미지가 적고 학습 이미지와 같은 데이터셋이라, 다른 조명이나 장소에서는 더 낮을 수 있습니다.</p>
+</div></div>
+</section>
+
+<section class="band floor" id="step2">
+<h2>2단계: 바닥의 네모로 카메라와 지도를 맞춘다</h2>
+<div class="two">
+<figure><img src="img/calibration.jpg" width="1400" height="1050" alt="네모 꼭짓점과 가운데를 클릭하고 길이와 지도 좌표를 넣는 바닥 보정 화면"><figcaption>보정 화면 시험. 길이와 좌표는 시험용 값이며 실제 측정값이 아닙니다.</figcaption></figure>
+<div>
+<h3>구현</h3>
+<ol><li>바닥에 큰 직사각형을 붙이고 가로, 세로, 대각선을 줄자로 잽니다.</li><li>화면에서 꼭짓점 4곳, 변의 가운데 4곳, 중심을 클릭합니다.</li><li>로봇을 꼭짓점 4곳에 세워 네모가 지도 어디에 있는지 정합니다.</li><li>6곳으로 변환 행렬을 구하고, 나머지 3곳으로 오차를 확인합니다. <b>오차 합이 0.20 m를 넘으면 저장을 거부</b>합니다.</li></ol>
+<p>대각선 길이가 맞지 않거나, 꼭짓점 순서가 바뀌었거나, 로봇이 멈춰 있지 않아도 거부합니다.</p>
+<h3>흩어진 점 13곳에서 네모로 바꾼 이유</h3>
+<p>로봇을 세우는 횟수가 13번에서 4번으로 줄고, 로봇 위치에 5 cm 오차가 있어도 보정이 한 번에 저장됩니다.</p>
+<div class="bar low"><span>점 13곳</span><i style="width:74%"></i><b>74%</b></div><div class="bar"><span>네모</span><i style="width:100%"></i><b>100%</b></div>
+<p>좌표 오차는 두 방식 모두 평균 3.3 cm로 같았습니다. 카메라 높이 2 m, 각도 50도를 가정하고 300번씩 돌린 모의실험입니다.</p>
+</div></div>
+</section>
+
+<section class="band" id="step3">
+<h2>3단계: 확실한 위치만, 켰을 때만 보낸다</h2>
+<div class="two">
+<div><h3>구현</h3>
+<ul><li>팀원 노드가 받는 형식 그대로 <code>/robot1/target_pose</code>에 보냅니다.</li><li>같은 차가 새 영상 3장에서 연속으로 확인돼야 좌표를 냅니다.</li><li>차가 안 보이면 발행을 멈춥니다. 마지막 위치를 반복해서 보내지 않습니다.</li></ul></div>
+<div><h3>보내지 않는 경우</h3>
+<ul><li>연습 모드(기본값)이거나 <kbd>S</kbd>로 켜지 않았을 때</li><li>보정 파일이 없거나 지도 이름, 해상도가 다를 때</li><li>차가 네모에서 0.5 m 넘게 벗어났거나 화면 끝에서 잘렸을 때</li><li>검출 점수가 0.65보다 낮거나, 위치가 터틀봇에서 0.35 m 안일 때</li><li>0.5초보다 오래된 영상이거나 위치가 갑자기 튀었을 때</li></ul></div>
+</div>
+<div class="nums"><div><b>321회</b>전송을 켠 7초 동안 모의 로봇이 받은 좌표</div><div><b>0회</b>켜기 전과 끈 뒤에 받은 좌표</div><div><b>21 ms</b>촬영부터 모의 로봇 도착까지, 95% 기준</div><div><b>2.8 cm</b>정답 경로와의 평균 오차, 합성 영상 200장</div></div>
+</section>
+
+<section class="band floor" id="problem">
+<h2>문제 해결: 카메라가 가끔 96픽셀 밀려서 켜졌다</h2>
+<div class="two">
+<figure><img src="img/wrapped.jpg" width="1280" height="720" alt="왼쪽 끝에 오른쪽 화면이 붙은 밀린 영상"><figcaption>밀린 시작. 화면 오른쪽 끝이 왼쪽에 붙어 있습니다.</figcaption></figure>
+<figure><img src="img/straight.jpg" width="1280" height="720" alt="정상 카메라 영상"><figcaption>정상 시작. 같은 자리, 같은 카메라입니다.</figcaption></figure>
+</div>
+<div class="two" style="margin-top:24px">
+<div><h3>발견과 원인</h3><p>통합 시험 화면이 이상해서 카메라를 57번 껐다 켜 보니 5번(약 9%)이 밀린 채 시작했습니다. 다시 열기 전까지 계속 밀려 있어서, 그대로 쓰면 모든 좌표가 틀립니다. 카메라 안에서 왜 생기는지는 확인하지 못했습니다.</p></div>
+<div><h3>해결과 확인</h3><p>시작할 때 96픽셀 위치에 세로 경계가 있는지 검사하고, 있으면 카메라를 다시 엽니다. 경계 값은 밀린 화면이 43 이상, 정상 화면이 1이어서 확실히 구분됩니다. 수정 후 114번 켜는 동안 2번을 자동 복구했고, 최종 화면은 모두 정상이었습니다.</p></div>
+</div>
+</section>
+
+<section class="band" id="robot">
+<h2>문제 해결: 터틀봇을 RC카로 착각했다</h2>
+<div class="two">
+<div><h3>발견</h3><p>실제 화면에서 터틀봇이 0.56점, 화면 구석이 0.52점의 car로 검출됐습니다. 그대로 보내면 로봇이 자기 자신을 쫓아갈 수 있습니다.</p></div>
+<div><h3>해결과 확인</h3><p>car 점수가 0.65 이상일 때만 위치로 씁니다. RC카가 있는 이미지 56장에서 가장 낮은 점수가 0.66이라, 이 기준으로 놓치는 차는 없었습니다. 차이가 작아서, 로봇 위치를 알 때는 로봇 중심에서 0.35 m 안의 검출도 함께 버립니다. 자동 테스트로 확인했고, 실제 터틀봇을 네모의 A 꼭짓점 근처에 세워 둔 20초 동안 473장에서 car 검출은 0번이었습니다. 다른 자리에서는 아직 확인하지 않았습니다.</p></div>
+</div>
+</section>
+
+<section class="band floor" id="metrics">
+<h2>평가지표</h2>
+<p><span class="kind real">실측</span>은 실제 카메라나 실제 이미지, <span class="kind made">합성·모의</span>는 만든 영상이나 모의 로봇, <span class="kind todo">미측정</span>은 앞으로 채울 항목입니다.</p>
+<table class="stack"><thead><tr><th>항목</th><th>결과</th><th>목표</th><th>근거</th><th>측정 방법</th></tr></thead><tbody id="rows"></tbody></table>
+</section>
+
+<section class="band" id="next">
+<h2>4단계: 실제 바닥에서 맞춘 결과</h2>
+<div class="two">
+<figure><img src="img/car_center.jpg" width="1280" height="720" alt="주황색 네모의 중심에 놓인 RC카가 0.87점으로 검출되고 바닥에 닿는 점이 빨간 십자로 표시된 화면"><figcaption>네모 중심에 놓은 RC카. 빨간 십자가 지도 좌표로 바꾸는 점입니다.</figcaption></figure>
+<div><h3>구현</h3><p>0.74 × 0.84 m 네모를 붙이고 로봇을 꼭짓점 4곳에 세워 지도 좌표를 얻었습니다. 로봇 위치는 LiDAR 점이 지도 벽과 겹치는 비율로 확인했고, D 꼭짓점은 10 cm 어긋난 것을 찾아 고쳤습니다.</p>
+<h3>결과</h3><p>표시에 맞춰 다시 클릭해서 오차 합계가 12.9 cm에서 <b>8.1 cm</b>로 줄었습니다. RC카를 다섯 자리에 놓고 재니 로봇으로 정한 실제 위치와 <b>평균 5.1 cm, 최대 7.7 cm</b> 차이였습니다.</p>
+<h3>자리별 오차 (막대 끝까지가 20 cm)</h3><div class="bar"><span>가운데</span><i style="width:14%"></i><b>2.7 cm</b></div><div class="bar"><span>위쪽</span><i style="width:34%"></i><b>6.9 cm</b></div><div class="bar"><span>오른쪽</span><i style="width:38%"></i><b>7.7 cm</b></div><div class="bar"><span>아래쪽</span><i style="width:17%"></i><b>3.4 cm</b></div><div class="bar"><span>왼쪽</span><i style="width:23%"></i><b>4.6 cm</b></div></div>
+</div>
+<div class="two" style="margin-top:24px">
+<div><h3>측정에서 알게 된 것</h3><ul><li>다섯 자리 모두 카메라 쪽으로 치우쳤습니다. 차 중심이 아니라 바닥에 닿는 앞쪽 점을 쓰기 때문입니다.</li><li>90도 돌려 놓은 왼쪽 자리는 멈춰 있어도 좌표가 약 10 cm 폭으로 흔들렸습니다. 검출 상자의 아래 끝이 오르내린 탓입니다.</li><li>네모가 화면을 거의 채워서, 네모 왼쪽 10 cm만 벗어나도 차가 화면 끝에서 잘려 좌표가 나오지 않았습니다. 쓸 수 있는 범위는 사실상 네모 안입니다.</li></ul></div>
+<div><h3>이어서 한 일</h3><p>로봇을 세워 둔 채 연동을 확인하고(5단계), 저속으로 주행했습니다(6단계).</p></div>
+</div>
+</section>
+
+<section class="band floor" id="link">
+<h2>5단계: 실제 로봇과 연동했다</h2>
+<div class="two">
+<div><h3>방법</h3><p>터틀봇을 도크 앞에 세우고 팀원의 추적 노드를 움직이지 않는 모드(<code>move:=false</code>)로 켰습니다. 웹에서 전송을 10초 동안 켰다가 껐습니다.</p>
+<h3>먼저 한 안전 확인</h3><p>가짜 로봇에 연결해서, 이 모드에서는 이동, 회전, 언도킹 명령이 하나도 나가지 않는 것을 확인한 뒤 실제 로봇에 연결했습니다.</p></div>
+<div><h3>결과</h3><p>우리가 보낸 (-4.14, 0.44)를 팀원 노드가 그대로 받아 "4.04 m 앞의 차로 가겠다"고 판단했습니다. 로봇은 움직이지 않았고, 전송을 끄자 바로 멈췄습니다.</p></div>
+</div>
+<div class="nums"><div><b>248회</b>10초 동안 전달된 좌표</div><div><b>0회</b>끈 뒤에 전달된 좌표</div><div><b>32 ms</b>촬영부터 수신까지, 95% 기준</div><div><b>0 cm</b>시험하는 동안 로봇이 움직인 거리</div></div>
+</section>
+
+<section class="band" id="drive">
+<h2>6단계: 로봇이 차 앞까지 스스로 갔다</h2>
+<div class="two">
+<figure><img src="img/drive.png" width="1250" height="640" alt="지도 위에 출발점에서 주황색 네모 옆까지 이어진 로봇의 이동 경로"><figcaption>실제로 이동한 경로. 주황색은 바닥의 네모, 파란 원은 도착한 로봇입니다.</figcaption></figure>
+<div><h3>결과</h3><p>웹에서 시작을 누르자 로봇이 외부 카메라가 알려 준 좌표로 출발해 <b>3.2 m를 13초</b>에 갔고, 차에서 <b>0.90 m</b> 떨어진 곳에 섰습니다. 목표 0.70 m에 Nav2 허용 오차 0.25 m를 더한 범위 안입니다.</p>
+<h3>정지</h3><p>정지를 누르고 0.5초가 지난 뒤에는 이동 명령이 한 번도 나가지 않았습니다.</p></div>
+</div>
+<div class="two" style="margin-top:24px">
+<div><h3>문제 해결: 끝난 프로그램으로 영상이 계속 왔다</h3><p>주행 전에 LiDAR와 로봇 위치가 가끔 끊겼습니다. 로봇이 이미 끝난 프로그램의 포트로 초당 약 12 MB를 계속 보내고 있었습니다. 로봇을 재부팅해 초당 0.16 MB로 줄였고, 확인 프로그램은 연결을 정리하고 끝나게 고쳤습니다.</p></div>
+<div><h3>남은 문제: 로봇 카메라 추적</h3><p>도착한 뒤 로봇 카메라로는 차를 찾지 못했습니다. 영상이 1초 넘게 끊길 때마다 탐색이 멈춰서, 92초 동안 406도를 돌고도 차를 확인하지 못했습니다. 거리 영상을 원본 크기 그대로 무선으로 받는 것이 원인으로 보입니다.</p></div>
+</div>
+</section>
+<script>
+{
+const R='<span class="kind real">실측</span>',M='<span class="kind made">합성·모의</span>',N='<span class="kind todo">미측정</span>';
+const rows=[
+['차량 검출 mAP50','1.000','목표 미정',R,'학습에 쓰지 않은 이미지 18장'],
+['검출 속도','25.3 fps','10 fps 이상',R,'실제 카메라 9초, 226장'],
+['검출 지연','20.6 ms','500 ms 이하',R,'촬영부터 검출 결과까지, 95% 기준'],
+['카메라 정상 시작','114 / 114','전부',R,'수정 후 반복 시작, 2번 자동 복구 포함'],
+['좌표 변환 오차','평균 2.8 cm, 최대 5.6 cm','20 cm 이하',M,'정답 경로를 아는 합성 영상 200장. 실제 보정 오차는 포함하지 않음'],
+['로봇 도착 지연','21.1 ms','500 ms 이하',M,'합성 영상과 모의 로봇, 같은 PC, 95% 기준'],
+['꺼짐 상태 오전송','0회','0회',M,'전송을 켜기 전과 끈 뒤의 수신 횟수'],
+['자동 테스트','123개 통과','전부 통과','<span class="kind">코드 검사</span>','보정, 필터, 전송 조건, 창 조작 등'],
+['RC카 최저 점수','0.66','0.65 이상',R,'RC카가 있는 이미지 56장. 터틀봇 오인식은 0.56'],
+['터틀봇 오인식','0 / 473장','0',R,'실제 터틀봇을 한 자리에 세우고 20초'],
+['바닥 보정 오차','합계 8.1 cm','20 cm 이하',R,'검증점 3곳 최대 3.2 cm + 로봇으로 잰 꼭짓점 4곳 최대 4.9 cm'],
+['실제 RC카 위치 오차','평균 5.1 cm, 최대 7.7 cm','20 cm 이하',R,'네모의 5자리에 눈으로 맞춰 놓고 10초씩, 모두 1,081장의 자리별 평균. 왼쪽 자리만 차를 90도 회전'],
+['화면 끝에서 잘못 보낸 좌표','0 / 439장','0',R,'차가 화면 밖일 때 213장, 왼쪽 끝에서 잘렸을 때 226장'],
+['실제 연동 전송','248회 / 10초','끊김 없음',R,'실제 카메라와 터틀봇을 연결하고 팀원 노드를 정지 모드로 실행. 끈 뒤에는 0회'],
+['실제 연동 지연','31.8 ms','500 ms 이하',R,'촬영부터 좌표 수신까지, 같은 PC, 95% 기준'],
+['실제 주행 도착','1 / 1회','도착',R,'3.2 m를 13초에 이동. 차는 네모 안에 정지'],
+['도착했을 때 차와의 거리','0.90 m','0.70 ± 0.25 m',R,'지도 위 로봇 중심과 차 좌표 사이'],
+['주행 중 LiDAR 최대 공백','0.18초','목표 미정',R,'출발부터 정지까지'],
+['정지 버튼 뒤 이동 명령','0회','0회',R,'누르고 0.5초가 지난 뒤부터 약 8초'],
+['로봇 카메라의 차 확인','실패','차 발견',R,'도착 뒤 92초 동안 0회. 영상 끊김 때문'],
+['정지 모드 로봇 이동','0 cm','0 cm',R,'전송 10초를 포함한 약 18초 동안의 바퀴 위치값. 이동 명령 0회']];
+const L=['항목','결과','목표','근거','방법'];
+document.getElementById('rows').innerHTML=rows.map(r=>'<tr>'+r.map((c,i)=>`<td data-l="${L[i]}">${i==1?`<b>${c}</b>`:c}</td>`).join('')+'</tr>').join('');
+}
+</script>
+</body>
+</html>

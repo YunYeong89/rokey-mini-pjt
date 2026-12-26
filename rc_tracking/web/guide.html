@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>네모 테이프 가이드</title>
+<style>
+* { box-sizing: border-box; }
+body { margin: 0; font: 17px/1.5 system-ui, sans-serif; color: #fff; background: #14171d; word-break: keep-all; }
+header { display: flex; flex-wrap: wrap; gap: 8px 22px; align-items: center; padding: 10px 20px; }
+h1 { font-size: 20px; margin: 0; } a { color: #b9c7ff; }
+button { font: inherit; font-weight: 600; padding: 8px 16px; border-radius: 6px; border: 1px solid #fff; background: none; color: #fff; cursor: pointer; }
+#stage { position: relative; background: #000; width: min(100%, calc((100vh - 230px) * 16 / 9)); margin: 0 auto; }
+#stage:fullscreen { width: 100vw; display: grid; place-items: center; }
+#frame { position: relative; width: 100%; aspect-ratio: 16 / 9; }
+#stage:fullscreen #frame { width: min(100vw, calc(100vh * 16 / 9)); }
+img, svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+text { font: 700 30px system-ui, sans-serif; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #000; stroke-width: 6px; fill: #fff; }
+text.small { font-size: 21px; }
+ol { margin: 0 auto; padding: 12px 20px 16px 44px; max-width: 1240px; columns: 2 420px; column-gap: 44px; }
+li { break-inside: avoid; margin-bottom: 4px; }
+.f { color: #00d0ff; } .k { color: #ffd400; }
+#lost { position: absolute; inset: 40% 0 auto; text-align: center; font-size: 24px; font-weight: 700; color: #ff8a80; }
+</style>
+</head>
+<body>
+<header><h1>바닥에 네모 붙이기</h1><button id="full">전체 화면</button><a href="/calibrate">다 붙였으면 바닥 보정으로</a></header>
+<div id="stage"><div id="frame"><img id="video" alt="외부 카메라 실시간 영상">
+<svg viewBox="0 0 1280 720" id="marks"></svg><div id="lost" hidden>카메라 영상이 없습니다</div></div></div>
+<ol>
+<li><b>카메라부터 고정하세요.</b> 붙인 뒤에 움직이면 보정을 다시 해야 합니다.</li>
+<li>파란 선을 참고해 <b class="f">직사각형</b>을 붙입니다. 더 커도 좋고, 화면 선과 똑같지 않아도 됩니다.</li>
+<li>화면에서는 사다리꼴로 보이는 것이 정상입니다. <b>실제 바닥에서</b> 직사각형이어야 합니다.</li>
+<li>마주 보는 변끼리 길이가 같고 두 대각선 길이가 같은지 줄자로 확인합니다.</li>
+<li><b class="k">노란 5곳</b>(네 변의 가운데, 두 대각선이 만나는 중심)에 작은 X를 붙입니다.</li>
+<li><b>가로(A-B), 세로(A-D), 대각선 길이</b>를 적어 두세요. 꼭짓점은 테이프 바깥쪽 모서리로 통일합니다.</li>
+</ol>
+<script>
+const $ = id => document.getElementById(id);
+// Suggested corners. The sides follow the floor seams in this view, so they look parallel on the floor.
+const [A, B, C, D] = [[376, 134], [777, 134], [815, 530], [237, 530]];
+const meet = (p, q, r, s) => {
+  const d = (p[0] - q[0]) * (r[1] - s[1]) - (p[1] - q[1]) * (r[0] - s[0]);
+  const m = p[0] * q[1] - p[1] * q[0], n = r[0] * s[1] - r[1] * s[0];
+  return [(m * (r[0] - s[0]) - (p[0] - q[0]) * n) / d, (m * (r[1] - s[1]) - (p[1] - q[1]) * n) / d];
+};
+// Top and bottom are level, so the true middle line runs level through the picture's centre point.
+const M = meet(A, C, B, D), side = (p, q) => meet(p, q, M, [M[0] + 1, M[1]]), V = meet(A, D, B, C);
+const AB = meet(A, B, V, M), CD = meet(D, C, V, M), BC = side(B, C), DA = side(A, D);
+const label = ([x, y], t, dx, dy, small) => `<text class="${small ? 'small' : ''}" x="${x + dx}" y="${y + dy}">${t}</text>`;
+const cross = ([x, y]) => `<path d="M${x - 15} ${y - 15}l30 30M${x + 15} ${y - 15}l-30 30" stroke="#ffd400" stroke-width="6"/>`;
+$('marks').innerHTML =
+  `<path d="M${[A, B, C, D].join('L')}Z" fill="rgb(0 208 255 / .10)" stroke="#00d0ff" stroke-width="7" stroke-linejoin="round"/>` +
+  `<path d="M${A}L${C}M${B}L${D}" stroke="#fff" stroke-width="2" stroke-dasharray="8 9" opacity=".65"/>` +
+  [A, B, C, D].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="13" fill="#00d0ff" stroke="#fff" stroke-width="3"/>`).join('') +
+  [AB, BC, CD, DA, M].map(cross).join('') +
+  label(A, 'A', -32, -18) + label(B, 'B', 32, -18) + label(C, 'C', 34, 18) + label(D, 'D', -34, 18) +
+  label(AB, '가로', 0, -34, 1) + label(DA, '세로', -48, 0, 1) + label(M, '중심', 0, 38, 1);
+$('full').onclick = () => $('stage').requestFullscreen();
+const openVideo = () => { $('video').src = '/video?' + Date.now(); };
+$('video').onerror = () => setTimeout(openVideo, 1000);
+addEventListener('load', openVideo);
+async function poll() {
+  try { $('lost').hidden = (await (await fetch('/api/state')).json()).camera; } catch { $('lost').hidden = false; }
+  setTimeout(poll, 1000);
+}
+poll();
+</script>
+</body>
+</html>
