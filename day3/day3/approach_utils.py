@@ -28,13 +28,13 @@ def prepare_robot(navigator):
     navigator.waitUntilNav2Active()
 
 
-def median_depth_m(depth_mm, u, v, radius=5):
-    """(u, v) 주변에서 유효한 depth 의 중앙값 (m). 유효한 값이 부족하면 0.0."""
+def median_depth_m(depth_mm, u, v, radius=5, min_valid=0.2):
+    """(u, v) 주변에서 유효한 depth 의 중앙값 (m). 유효한 값의 비율이 min_valid 보다 작으면 0.0."""
     h, w = depth_mm.shape[:2]
     patch = depth_mm[max(0, v - radius):min(h, v + radius + 1),
                      max(0, u - radius):min(w, u + radius + 1)]
     valid = patch[patch > 0]
-    if patch.size == 0 or valid.size < 0.2 * patch.size:
+    if patch.size == 0 or valid.size < min_valid * patch.size:
         return 0.0
     return float(np.median(valid)) / 1000.0
 
